@@ -30,7 +30,11 @@ import {
 } from "../../Type/index.js";
 import { matchType, removeNullFromUnion } from "../../Type/TypeUtils.js";
 
-import { forbiddenPropertyNames, forbiddenTypeNames } from "./constants.js";
+import {
+    forbiddenPropertyNames,
+    forbiddenTypeNames,
+    pydanticMemberNames,
+} from "./constants.js";
 import type { pythonOptions } from "./language.js";
 import { classNameStyle, snakeNameStyle } from "./utils.js";
 
@@ -40,6 +44,10 @@ export class PythonRenderer extends ConvenienceRenderer {
     private readonly moduleImports: Set<string> = new Set();
 
     private readonly declaredTypes: Set<Type> = new Set();
+
+    // The property names of the class whose properties are being emitted.  In
+    // there, these names mean the properties, not built-in types or classes.
+    private shadowedNames: ReadonlySet<string> = new Set();
 
     public constructor(
         targetLanguage: TargetLanguage,
@@ -58,7 +66,12 @@ export class PythonRenderer extends ConvenienceRenderer {
         _classNamed: Name,
     ): ForbiddenWordsInfo {
         return {
-            names: forbiddenPropertyNames as unknown as string[],
+            names: [
+                ...forbiddenPropertyNames,
+                ...(this.pyOptions.pydanticBaseModel
+                    ? pydanticMemberNames
+                    : []),
+            ],
             includeGlobalForbidden: false,
         };
     }
@@ -151,11 +164,16 @@ export class PythonRenderer extends ConvenienceRenderer {
 
     // Would rendering `t` as a type annotation right now require a forward
     // reference, i.e. does it mention a named type that hasn't been declared
-    // yet?
+    // yet, or that's hidden by a property of the same name?
     private typeContainsForwardRef(t: Type): boolean {
         const actualType = followTargetType(t);
         if (actualType instanceof ClassType || actualType instanceof EnumType) {
-            return !this.declaredTypes.has(actualType);
+            return (
+                !this.declaredTypes.has(actualType) ||
+                this.shadowedNames.has(
+                    this.sourcelikeToString(this.nameForNamedType(actualType)),
+                )
+            );
         }
 
         if (actualType instanceof ArrayType) {
@@ -264,7 +282,8 @@ export class PythonRenderer extends ConvenienceRenderer {
             (_doubletype) => "float",
             (_stringType) => "str",
             (arrayType) => [
-                this.pyOptions.features.builtinGenerics
+                this.pyOptions.features.builtinGenerics &&
+                !this.shadowedNames.has("list")
                     ? "list"
                     : this.withTyping("List"),
                 "[",
@@ -462,6 +481,11 @@ export class PythonRenderer extends ConvenienceRenderer {
                 if (t.getProperties().size === 0) {
                     this.emitLine("pass");
                 } else {
+                    const propertyNames = new Set<string>();
+                    this.forEachClassProperty(t, "none", (name) => {
+                        propertyNames.add(this.sourcelikeToString(name));
+                    });
+                    this.shadowedNames = propertyNames;
                     this.forEachClassProperty(
                         t,
                         "none",
@@ -478,6 +502,7 @@ export class PythonRenderer extends ConvenienceRenderer {
                             );
                         },
                     );
+                    this.shadowedNames = new Set();
                 }
 
                 this.ensureBlankLine();
@@ -513,6 +538,8 @@ export class PythonRenderer extends ConvenienceRenderer {
 
     protected emitClosingCode(): void {}
 
+    protected emitUsageComments(): void {}
+
     protected emitSourceStructure(_givenOutputFilename: string): void {
         const declarationLines = this.gatherSource(() => {
             this.forEachNamedType(
@@ -528,6 +555,8 @@ export class PythonRenderer extends ConvenienceRenderer {
 
         if (this.leadingComments !== undefined) {
             this.emitComments(this.leadingComments);
+        } else {
+            this.emitUsageComments();
         }
 
         this.ensureBlankLine();

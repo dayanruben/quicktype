@@ -70,15 +70,22 @@ export const cSharpOptions = {
             "5": 5,
             "6": 6,
             "8": 8,
+            "9": 9,
+            "10": 10,
+            "11": 11,
+            "12": 12,
+            "13": 13,
+            "14": 14,
+            "15": 15,
         } as const,
-        "8",
+        "15",
         "secondary",
     ),
     virtual: new BooleanOption("virtual", "Generate virtual properties", false),
     useRecords: new BooleanOption(
         "use-records",
         "Generate records instead of classes (C# 9+)",
-        false,
+        true,
     ),
     typeForAny: new EnumOption(
         "any-type",
@@ -189,6 +196,10 @@ export class CSharpTargetLanguage extends TargetLanguage<
     public needsTransformerForType(t: Type): boolean {
         const need = needTransformerForType(t);
         return need !== "none" && need !== "nullable";
+    }
+
+    public get supportsDiscriminatedUnions(): boolean {
+        return true;
     }
 
     protected makeRenderer<Lang extends LanguageName = "csharp">(

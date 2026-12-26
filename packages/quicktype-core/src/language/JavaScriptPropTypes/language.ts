@@ -60,6 +60,14 @@ export class JavaScriptPropTypesTargetLanguage extends TargetLanguage<
         return mapping;
     }
 
+    public get supportsDiscriminatedUnions(): boolean {
+        return true;
+    }
+
+    public get supportsUntaggedUnions(): boolean {
+        return true;
+    }
+
     protected makeRenderer<Lang extends LanguageName = "javascript-prop-types">(
         renderContext: RenderContext,
         untypedOptionValues: RendererOptions<Lang>,

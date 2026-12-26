@@ -30,8 +30,9 @@ import {
 } from "../../Naming.js";
 import type { RenderContext } from "../../Renderer.js";
 import type { OptionValues } from "../../RendererOptions/index.js";
-import { type Sourcelike, maybeAnnotated } from "../../Source.js";
+import { type Sourcelike, maybeAnnotated, modifySource } from "../../Source.js";
 import {
+    camelCase,
     type NamingStyle,
     makeNameStyle,
     stringEscape,
@@ -48,10 +49,12 @@ import {
     ArrayType,
     type ClassProperty,
     ClassType,
+    type DiscriminatedUnion,
     EnumType,
     MapType,
     type Type,
     UnionType,
+    discriminatedUnionForType,
 } from "../../Type/index.js";
 import {
     directlyReachableTypes,
@@ -539,44 +542,32 @@ export class CPlusPlusRenderer extends ConvenienceRenderer {
         if (this.leadingComments !== undefined) {
             this.emitComments(this.leadingComments);
         } else if (!this._options.justTypes) {
-            this.emitCommentLines([
-                " To parse this JSON data, first install",
-                "",
-            ]);
-            if (this._options.boost) {
-                this.emitCommentLines(["     Boost     http://www.boost.org"]);
-            }
-
-            this.emitCommentLines([
-                "     json.hpp  https://github.com/nlohmann/json",
-                "",
-                " Then include this file, and then do",
-                "",
-            ]);
-
-            this.forEachTopLevel("none", (_, topLevelName) => {
-                this.emitLine(
-                    "//     ",
-                    topLevelName,
-                    " data = nlohmann::json::parse(jsonString);",
-                );
-            });
-
-            if (this._options.wstring) {
-                this.emitLine("//");
-                this.emitLine(
-                    "//  You can get std::wstring data back out using",
-                );
-                this.emitLine("//");
-                this.forEachTopLevel("none", (_, topLevelName) => {
-                    this.emitLine(
-                        "//     std::wcout << ",
-                        "wdump((nlohmann::json) ",
-                        topLevelName,
-                        ");",
-                    );
-                });
-            }
+            const { boost, wstring } = this._options;
+            this.emitUsageGuide(
+                this.topLevelExamples((_t, name) => {
+                    const variable = modifySource(camelCase, name);
+                    return [
+                        [
+                            name,
+                            " ",
+                            variable,
+                            " = nlohmann::json::parse(text);",
+                        ],
+                        wstring
+                            ? [
+                                  "std::wstring text = wdump((nlohmann::json) ",
+                                  variable,
+                                  ");",
+                              ]
+                            : [
+                                  "std::string text = nlohmann::json(",
+                                  variable,
+                                  ").dump();",
+                              ],
+                    ];
+                }),
+                boost ? ["nlohmann/json", "Boost"] : ["nlohmann/json"],
+            );
         }
 
         this.ensureBlankLine();
@@ -1554,13 +1545,16 @@ export class CPlusPlusRenderer extends ConvenienceRenderer {
                                 stringEscape(json),
                             ]),
                         );
+                        const guard = p.isOptional
+                            ? `j.find(${key}) != j.end() && `
+                            : "";
                         if (minItems !== undefined)
                             this.emitLine(
-                                `if (j.at(${key}).size() < ${minItems}) throw std::runtime_error("Too few items");`,
+                                `if (${guard}j.at(${key}).size() < ${minItems}) throw std::runtime_error("Too few items");`,
                             );
                         if (maxItems !== undefined)
                             this.emitLine(
-                                `if (j.at(${key}).size() > ${maxItems}) throw std::runtime_error("Too many items");`,
+                                `if (${guard}j.at(${key}).size() > ${maxItems}) throw std::runtime_error("Too many items");`,
                             );
                     }
 
@@ -1992,6 +1986,42 @@ export class CPlusPlusRenderer extends ConvenienceRenderer {
         );
     }
 
+    private emitDiscriminatedUnionDecoder({
+        property,
+        values,
+    }: DiscriminatedUnion): void {
+        this.emitLine(
+            "const auto discriminator = j.at(",
+            this.NarrowString.createStringLiteral([stringEscape(property)]),
+            ").get<std::string>();",
+        );
+        let onFirst = true;
+        values.forEach((value, o) => {
+            const cppType = this.cppType(
+                o,
+                {
+                    needsForwardIndirection: true,
+                    needsOptionalIndirection: true,
+                    inJsonNamespace: true,
+                },
+                false,
+                false,
+                false,
+            );
+            this.emitLine(
+                onFirst ? "if" : "else if",
+                " (discriminator == ",
+                this.NarrowString.createStringLiteral([stringEscape(value)]),
+                ")",
+            );
+            this.indent(() => this.emitLine("x = j.get<", cppType, ">();"));
+            onFirst = false;
+        });
+        this.emitLine(
+            'else throw std::runtime_error("Could not deserialise!");',
+        );
+    }
+
     protected emitUnionFunctions(u: UnionType): void {
         // Function definitions for boost::variant<Ts...>.
 
@@ -2033,6 +2063,12 @@ export class CPlusPlusRenderer extends ConvenienceRenderer {
             ],
             false,
             () => {
+                const discriminated = discriminatedUnionForType(u);
+                if (discriminated !== undefined) {
+                    this.emitDiscriminatedUnionDecoder(discriminated);
+                    return;
+                }
+
                 let onFirst = true;
                 for (const [kind, func] of functionForKind) {
                     const typeForKind = iterableFind(

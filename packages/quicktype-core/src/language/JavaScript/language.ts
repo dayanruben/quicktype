@@ -85,6 +85,18 @@ export class JavaScriptTargetLanguage extends TargetLanguage<
         return true;
     }
 
+    public get supportsDiscriminatedUnions(): boolean {
+        return true;
+    }
+
+    public get supportsUntaggedUnions(): boolean {
+        return true;
+    }
+
+    public get rejectsUnknownProperties(): boolean {
+        return true;
+    }
+
     protected makeRenderer<Lang extends LanguageName = "javascript">(
         renderContext: RenderContext,
         untypedOptionValues: RendererOptions<Lang>,

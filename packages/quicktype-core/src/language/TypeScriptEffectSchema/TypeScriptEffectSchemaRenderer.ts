@@ -1,3 +1,4 @@
+import { modifySource } from "../../Source.js";
 import { arrayIntercalate } from "collection-utils";
 
 import {
@@ -13,6 +14,7 @@ import type { OptionValues } from "../../RendererOptions/index.js";
 import type { Sourcelike } from "../../Source.js";
 import { AcronymStyleOptions, acronymStyle } from "../../support/Acronyms.js";
 import {
+    camelCase,
     allLowerWordStyle,
     capitalize,
     combineWords,
@@ -126,7 +128,13 @@ export class TypeScriptEffectSchemaRenderer extends ConvenienceRenderer {
                 return [name];
             }
 
-            return ["S.suspend(() => ", name, ")"];
+            if (t.kind === "enum") {
+                return ["S.suspend(() => ", name, ")"];
+            }
+
+            // TypeScript can't infer the type of a class that refers to
+            // itself.
+            return ["S.suspend((): S.Schema<", name, "> => ", name, ")"];
         }
 
         const match = matchType<Sourcelike>(
@@ -380,10 +388,12 @@ export class TypeScriptEffectSchemaRenderer extends ConvenienceRenderer {
 
         // now emit ordered source
         order.forEach((i) => {
-            this.emitGatheredSource(
-                this.gatherSource(() => {
-                    this.emitObject(mapKey[i], mapValue[i]);
-                }),
+            this.emitTypeBlock(mapValue[i], () =>
+                this.emitGatheredSource(
+                    this.gatherSource(() => {
+                        this.emitObject(mapKey[i], mapValue[i]);
+                    }),
+                ),
             );
         });
 
@@ -403,6 +413,24 @@ export class TypeScriptEffectSchemaRenderer extends ConvenienceRenderer {
     protected emitSourceStructure(): void {
         if (this.leadingComments !== undefined) {
             this.emitComments(this.leadingComments);
+        } else {
+            this.emitUsageGuide(
+                this.topLevelExamples((_t, name) => {
+                    const variable = modifySource(camelCase, name);
+                    return [
+                        [
+                            "const ",
+                            variable,
+                            " = ",
+                            "S.decodeUnknownSync(",
+                            name,
+                            ")(JSON.parse(json));",
+                        ],
+                        ["const json = JSON.stringify(", variable, ");"],
+                    ];
+                }),
+                ["effect"],
+            );
         }
 
         this.emitImports();
