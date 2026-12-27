@@ -397,7 +397,11 @@ export const JavaLanguage: Language = {
     rendererOptions: {},
     // The default is array-type=list; this keeps the T[] code path
     // covered.
-    quickTestRendererOptions: [{ "array-type": "array" }],
+    quickTestRendererOptions: [
+        { "array-type": "array" },
+        ["date-time-map.schema", { "datetime-provider": "legacy" }],
+        ["date-or-object.json", { "datetime-provider": "legacy" }],
+    ],
     sourceFiles: ["src/language/Java/index.ts"],
 };
 
@@ -405,7 +409,8 @@ export const JavaLanguageWithLegacyDateTime: Language = {
     ...JavaLanguage,
     skipSchema: [
         ...JavaLanguage.skipSchema,
-        "date-time.schema", // Expects less strict serialization.
+        // `Date` can't tell a time from a date in a union of the two.
+        "date-time.schema",
     ],
     skipJSON: [
         ...(JavaLanguage.skipJSON !== undefined ? JavaLanguage.skipJSON : []),
@@ -455,6 +460,12 @@ export const PythonLanguage: Language = {
     skipSchema: ["optional-property.schema"],
     rendererOptions: {},
     quickTestRendererOptions: [
+        [
+            "simple-object.json",
+            { "python-version": "3.5", "pydantic-base-model": "true" },
+        ],
+        ["keyword-enum.schema", { "nice-property-names": "false" }],
+
         // The default is "3.10"; keep the older feature sets covered.
         { "python-version": "3.5" },
         { "python-version": "3.6" },
@@ -702,7 +713,13 @@ export const RubyLanguage: Language = {
     skipJSON: [],
     skipSchema: [],
     rendererOptions: {},
-    quickTestRendererOptions: [["pokedex.json", { namespace: "QuickType" }]],
+    quickTestRendererOptions: [
+        // Unions can't round-trip with these: coercion makes a number valid
+        // as a string, and without strictness every member is valid.
+        ["simple-object.json", { strictness: "coercible" }],
+        ["direct-recursive.json", { strictness: "none" }],
+        ["pokedex.json", { namespace: "QuickType" }],
+    ],
     sourceFiles: ["src/language/ruby/index.ts"],
 };
 
@@ -1034,6 +1051,15 @@ export const CPlusPlusLanguage: Language = {
     skipSchema: [],
     rendererOptions: {},
     quickTestRendererOptions: [
+        [
+            "nested-objects.json",
+            { "type-style": "original-case", "member-style": "original-case" },
+        ],
+        ["simple-object.json", { "member-style": "pascal-case" }],
+        ["list.json", { wstring: "use-wstring" }],
+        ["number-map.json", { wstring: "use-wstring" }],
+        ["uuids.json", { wstring: "use-wstring" }],
+
         { "code-format": "with-struct" },
         // bug2521.json has an optional string, exercising UTF conversion
         // through std::optional.
@@ -1199,6 +1225,13 @@ export const SwiftLanguage: Language = {
     skipSchema: ["optional-property.schema"],
     rendererOptions: { "support-linux": "true" },
     quickTestRendererOptions: [
+        [
+            "simple-object.json",
+            { "struct-or-class": "class", protocol: "hashable" },
+        ],
+        ["empty-object.schema", { "access-level": "public" }],
+        ["empty-object.schema", { "struct-or-class": "class" }],
+
         { "mutable-properties": "true" },
         { "coding-keys-protocol": "CaseIterable" },
         ["simple-object.json", { "coding-keys-protocol": "CaseIterable" }],
@@ -1316,6 +1349,8 @@ export const TypeScriptLanguage: Language = {
     skipSchema: [],
     rendererOptions: { "explicit-unions": "yes" },
     quickTestRendererOptions: [
+        ["optional-union.json", { converters: "all-objects" }],
+
         { "raw-type": "any" },
         { "runtime-typecheck": "false" },
         { "runtime-typecheck-ignore-unknown-properties": "true" },
@@ -1368,6 +1403,8 @@ export const JavaScriptLanguage: Language = {
     skipSchema: [],
     rendererOptions: {},
     quickTestRendererOptions: [
+        ["optional-union.json", { converters: "all-objects" }],
+
         { "raw-type": "any" },
         { "runtime-typecheck": "false" },
         { "runtime-typecheck-ignore-unknown-properties": "true" },
@@ -1670,6 +1707,7 @@ export const KotlinLanguage: Language = {
         "any.schema",
         // KlaxonException: Couldn't find a suitable constructor for class UnionValue to initialize with {}
         "direct-union.schema",
+        "string-containers.schema",
         // Some weird name collision
         "keyword-unions.schema",
     ],
@@ -1802,6 +1840,8 @@ export const DartLanguage: Language = {
     // code path covered.  The targeted from-map sample also verifies that
     // the fixture driver can keep calling the top-level JSON string helpers.
     quickTestRendererOptions: [
+        ["empty-object.schema", { "copy-with": "true" }],
+
         { "final-props": "false" },
         ["simple-object.json", { "from-map": "true" }],
         { "from-map": "true" },
@@ -1929,7 +1969,7 @@ export const PHPLanguage: Language = {
         "issue2680-top-level-array.schema",
     ],
     rendererOptions: {},
-    quickTestRendererOptions: [],
+    quickTestRendererOptions: [{ "fast-get": "true" }],
     sourceFiles: ["src/language/Php/index.ts"],
 };
 
@@ -1978,7 +2018,7 @@ export const TypeScriptEffectSchemaLanguage: Language = {
     name: "typescript-effect-schema",
     base: "test/fixtures/typescript-effect-schema",
     setupCommand: "npm install",
-    compileCommand: bundleTypeScript,
+    compileCommand: `tsc -p . && ${bundleTypeScript}`,
     runCommand(sample: string) {
         return `node main.cjs "${sample}"`;
     },
@@ -2013,6 +2053,15 @@ export const TypeScriptEffectSchemaLanguage: Language = {
     rendererOptions: {},
     quickTestRendererOptions: [{ "just-schema": "true" }],
     sourceFiles: ["src/language/TypeScriptEffectSchema/index.ts"],
+};
+
+export const TypeScriptEffectSchema3Language: Language = {
+    ...TypeScriptEffectSchemaLanguage,
+    // The fixture has Effect 3 installed as `effect3`.
+    compileCommand: `${bundleTypeScript} --alias:effect=effect3`,
+    diffViaSchema: false,
+    rendererOptions: { "effect-version": "3" },
+    quickTestRendererOptions: [],
 };
 
 export const ElixirLanguage: Language = {
